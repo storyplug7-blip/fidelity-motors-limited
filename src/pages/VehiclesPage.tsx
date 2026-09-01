@@ -79,6 +79,7 @@ export default function VehiclesPage() {
   };
 
   const sortParam = params.get("sort");
+
   const sort: SortKey =
     sortParam === "price-asc" ||
     sortParam === "price-desc" ||
@@ -145,44 +146,55 @@ export default function VehiclesPage() {
     let list = [...vehicles];
 
     if (filters.make) {
-      list = list.filter((v) => v.make === filters.make);
+      list = list.filter((vehicle) => vehicle.make === filters.make);
     }
 
     if (filters.model) {
-      list = list.filter((v) => v.model === filters.model);
+      list = list.filter((vehicle) => vehicle.model === filters.model);
     }
 
     if (filters.year) {
-      list = list.filter((v) => String(v.year) === filters.year);
+      list = list.filter(
+        (vehicle) => String(vehicle.year) === filters.year
+      );
     }
 
     if (filters.bodyType) {
-      list = list.filter((v) => v.bodyType === filters.bodyType);
+      list = list.filter(
+        (vehicle) => vehicle.bodyType === filters.bodyType
+      );
     }
 
     if (filters.fuel) {
-      list = list.filter((v) => v.fuel === filters.fuel);
+      list = list.filter(
+        (vehicle) => vehicle.fuel === filters.fuel
+      );
     }
 
     if (filters.transmission) {
       list = list.filter(
-        (v) => v.transmission === filters.transmission
+        (vehicle) =>
+          vehicle.transmission === filters.transmission
       );
     }
 
     if (filters.status) {
-      list = list.filter((v) => v.status === filters.status);
+      list = list.filter(
+        (vehicle) => vehicle.status === filters.status
+      );
     }
 
     if (filters.minPrice) {
       list = list.filter(
-        (v) => v.price >= Number(filters.minPrice)
+        (vehicle) =>
+          vehicle.price >= Number(filters.minPrice)
       );
     }
 
     if (filters.maxPrice) {
       list = list.filter(
-        (v) => v.price <= Number(filters.maxPrice)
+        (vehicle) =>
+          vehicle.price <= Number(filters.maxPrice)
       );
     }
 
@@ -228,7 +240,8 @@ export default function VehiclesPage() {
     sort,
   ]);
 
-  const activeFilterCount = Object.values(filters).filter(Boolean).length;
+  const activeFilterCount =
+    Object.values(filters).filter(Boolean).length;
 
   function update(key: string, value: string) {
     const next = new URLSearchParams(params);
@@ -283,24 +296,21 @@ export default function VehiclesPage() {
           </h1>
 
           <p className="mt-3 text-navy-200 max-w-2xl">
-            Explore vehicles available through Fidelity Motors Limited
-            in Uyo, Akwa Ibom.
-          </p>
-
-          <p className="mt-4">
-            <span className="badge-demo">Demo inventory</span>
+            Explore vehicles available through Fidelity Motors
+            Limited in Uyo, Akwa Ibom.
           </p>
         </div>
       </div>
 
       <div className="container-page py-8 lg:py-12">
         <div className="grid lg:grid-cols-[280px_1fr] gap-8">
-
           <aside className="lg:sticky lg:top-24 lg:self-start">
             <div className="flex items-center justify-between lg:hidden mb-3">
               <button
                 type="button"
-                onClick={() => setFiltersOpen((value) => !value)}
+                onClick={() =>
+                  setFiltersOpen((value) => !value)
+                }
                 className="btn-secondary px-4 py-2.5 text-sm"
                 aria-expanded={filtersOpen}
               >
@@ -337,18 +347,21 @@ export default function VehiclesPage() {
                 </div>
 
                 <div className="space-y-4">
-
                   <FilterSelect
                     label="Make"
                     value={filters.make}
-                    onChange={(value) => update("make", value)}
+                    onChange={(value) =>
+                      update("make", value)
+                    }
                     options={makes}
                   />
 
                   <FilterSelect
                     label="Model"
                     value={filters.model}
-                    onChange={(value) => update("model", value)}
+                    onChange={(value) =>
+                      update("model", value)
+                    }
                     options={models}
                     disabled={models.length === 0}
                   />
@@ -419,7 +432,6 @@ export default function VehiclesPage() {
                     )}
                     rawOptions={STATUSES}
                   />
-
                 </div>
               </div>
             </div>
@@ -427,7 +439,6 @@ export default function VehiclesPage() {
 
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-6">
-
               <p className="text-sm text-navy-600">
                 Showing{" "}
                 <span className="font-semibold text-navy-950">
@@ -493,7 +504,6 @@ export default function VehiclesPage() {
               </div>
             )}
           </div>
-
         </div>
       </div>
     </>

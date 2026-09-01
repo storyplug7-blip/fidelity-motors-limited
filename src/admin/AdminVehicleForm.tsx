@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import type { ChangeEvent, FormEvent, ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import { usePreviewStore } from "../hooks/usePreviewStore";
 import { vehicleService } from "../services/vehicleService";
 
 import type {
@@ -125,37 +124,82 @@ function createPendingImageId(): string {
 
 export default function AdminVehicleForm() {
   const { id } = useParams<{ id: string }>();
-  const { vehicles } = usePreviewStore();
   const navigate = useNavigate();
 
-  const existing = id
-    ? vehicles.find((vehicle) => vehicle.id === id)
-    : undefined;
+  const isEditMode = Boolean(id);
 
-  const [form, setForm] = useState<FormState>(
-    existing ? fromVehicle(existing) : emptyForm()
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [existing, setExisting] = useState<Vehicle | null>(null);
+
+  const [loading, setLoading] = useState(isEditMode);
+  const [loadError, setLoadError] = useState("");
+
+  const [pendingImages, setPendingImages] = useState<PendingImage[]>(
+    []
   );
 
-  const [pendingImages, setPendingImages] = useState<
-    PendingImage[]
-  >([]);
-
-  const [errors, setErrors] = useState<
-    Record<string, string>
-  >({});
-
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [imageError, setImageError] = useState("");
-
   const [isSaving, setIsSaving] = useState(false);
 
-  const [uploadingImageIds, setUploadingImageIds] =
-    useState<string[]>([]);
+  const [uploadingImageIds, setUploadingImageIds] = useState<string[]>(
+    []
+  );
 
-  const [isRemovingImageId, setIsRemovingImageId] =
-    useState<string | null>(null);
+  const [isRemovingImageId, setIsRemovingImageId] = useState<
+    string | null
+  >(null);
 
-  const [isSettingPrimaryId, setIsSettingPrimaryId] =
-    useState<string | null>(null);
+  const [isSettingPrimaryId, setIsSettingPrimaryId] = useState<
+    string | null
+  >(null);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadVehicle() {
+      if (!id) {
+        setLoading(false);
+        return;
+      }
+
+      try {
+        setLoading(true);
+        setLoadError("");
+
+        const vehicle = await vehicleService.getById(id);
+
+        if (!vehicle) {
+          throw new Error("Vehicle not found.");
+        }
+
+        if (!cancelled) {
+          setExisting(vehicle);
+          setForm(fromVehicle(vehicle));
+        }
+      } catch (error) {
+        console.error("Failed to load vehicle:", error);
+
+        if (!cancelled) {
+          setLoadError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load vehicle."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    }
+
+    void loadVehicle();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   useEffect(() => {
     return () => {
@@ -195,18 +239,15 @@ export default function AdminVehicleForm() {
     }
 
     if (form.price <= 0) {
-      validationErrors.price =
-        "Price must be greater than zero";
+      validationErrors.price = "Price must be greater than zero";
     }
 
     if (form.mileage < 0) {
-      validationErrors.mileage =
-        "Mileage cannot be negative";
+      validationErrors.mileage = "Mileage cannot be negative";
     }
 
     if (!form.description.trim()) {
-      validationErrors.description =
-        "Description is required";
+      validationErrors.description = "Description is required";
     }
 
     setErrors(validationErrors);
@@ -266,7 +307,6 @@ export default function AdminVehicleForm() {
       ]);
     }
 
-    // Allows selecting the same file again later.
     event.target.value = "";
   }
 
@@ -286,15 +326,7 @@ export default function AdminVehicleForm() {
     });
   }
 
-  async function uploadPendingImages(
-    vehicleId: string
-  ): Promise<Vehicle["images"]> {
-    if (pendingImages.length === 0) {
-      return [];
-    }
-
-    const uploadedImages: Vehicle["images"] = [];
-
+  async function uploadPendingImages(vehicleId: string) {
     for (const pendingImage of pendingImages) {
       setUploadingImageIds((current) => [
         ...current,
@@ -307,8 +339,6 @@ export default function AdminVehicleForm() {
           pendingImage.file,
           pendingImage.alt
         );
-
-        uploadedImages.push(image);
 
         setForm((current) => ({
           ...current,
@@ -330,8 +360,6 @@ export default function AdminVehicleForm() {
         );
       }
     }
-
-    return uploadedImages;
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -384,9 +412,7 @@ export default function AdminVehicleForm() {
 
         vehicleId = updated.id;
       } else {
-        const created = await vehicleService.create(
-          payload
-        );
+        const created = await vehicleService.create(payload);
 
         vehicleId = created.id;
       }
@@ -397,25 +423,19 @@ export default function AdminVehicleForm() {
 
       navigate("/admin/vehicles");
     } catch (error) {
-      console.error(
-        "Could not save vehicle:",
-        error
-      );
+      console.error("Could not save vehicle:", error);
 
-      const message =
+      setImageError(
         error instanceof Error
           ? error.message
-          : "Something went wrong while saving the vehicle.";
-
-      setImageError(message);
+          : "Something went wrong while saving the vehicle."
+      );
     } finally {
       setIsSaving(false);
     }
   }
 
-  async function removeExistingImage(
-    imageId: string
-  ) {
+  async function removeExistingImage(imageId: string) {
     if (!existing) {
       return;
     }
@@ -436,10 +456,7 @@ export default function AdminVehicleForm() {
         ),
       }));
     } catch (error) {
-      console.error(
-        "Could not remove image:",
-        error
-      );
+      console.error("Could not remove image:", error);
 
       setImageError(
         error instanceof Error
@@ -451,9 +468,7 @@ export default function AdminVehicleForm() {
     }
   }
 
-  async function setPrimaryExistingImage(
-    imageId: string
-  ) {
+  async function setPrimaryExistingImage(imageId: string) {
     if (!existing) {
       return;
     }
@@ -475,10 +490,7 @@ export default function AdminVehicleForm() {
         })),
       }));
     } catch (error) {
-      console.error(
-        "Could not set primary image:",
-        error
-      );
+      console.error("Could not set primary image:", error);
 
       setImageError(
         error instanceof Error
@@ -490,9 +502,7 @@ export default function AdminVehicleForm() {
     }
   }
 
-  function removeImage(
-    imageId: string
-  ) {
+  function removeImage(imageId: string) {
     const isPending = pendingImages.some(
       (image) => image.id === imageId
     );
@@ -505,9 +515,7 @@ export default function AdminVehicleForm() {
     void removeExistingImage(imageId);
   }
 
-  function setPrimaryImage(
-    imageId: string
-  ) {
+  function setPrimaryImage(imageId: string) {
     const isPending = pendingImages.some(
       (image) => image.id === imageId
     );
@@ -519,25 +527,66 @@ export default function AdminVehicleForm() {
     void setPrimaryExistingImage(imageId);
   }
 
+  if (loading) {
+    return (
+      <div className="max-w-3xl mx-auto">
+        <div className="card p-10 text-center">
+          <h1 className="text-xl font-semibold text-navy-950">
+            Loading vehicle...
+          </h1>
+          <p className="text-sm text-navy-500 mt-2">
+            Loading vehicle data from Supabase.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-3xl mx-auto">
+        <div className="card p-6 border border-rose-200 bg-rose-50">
+          <h1 className="text-xl font-semibold text-rose-900">
+            Could not load vehicle
+          </h1>
+
+          <p className="text-sm text-rose-700 mt-2">
+            {loadError}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => navigate("/admin/vehicles")}
+            className="btn-primary mt-4"
+          >
+            Back to vehicles
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-3xl mx-auto space-y-6">
       <div className="flex items-center justify-between gap-3">
         <div>
           <button
             type="button"
-            onClick={() =>
-              navigate("/admin/vehicles")
-            }
+            onClick={() => navigate("/admin/vehicles")}
             className="text-sm text-navy-500 hover:text-navy-800 mb-2"
           >
             ← Back to vehicles
           </button>
 
           <h1 className="text-2xl font-bold text-navy-950">
-            {existing
-              ? "Edit vehicle"
-              : "Add vehicle"}
+            {existing ? "Edit vehicle" : "Add vehicle"}
           </h1>
+
+          <p className="text-sm text-navy-500 mt-1">
+            {existing
+              ? "Update vehicle information and photos."
+              : "Add a new vehicle to your inventory."}
+          </p>
         </div>
       </div>
 
@@ -554,44 +603,29 @@ export default function AdminVehicleForm() {
           </legend>
 
           <div className="grid sm:grid-cols-2 gap-4">
-            <Field
-              label="Make"
-              error={errors.make}
-            >
+            <Field label="Make" error={errors.make}>
               <input
                 className="input"
                 value={form.make}
                 onChange={(event) =>
-                  update(
-                    "make",
-                    event.target.value
-                  )
+                  update("make", event.target.value)
                 }
                 placeholder="e.g. Toyota"
               />
             </Field>
 
-            <Field
-              label="Model"
-              error={errors.model}
-            >
+            <Field label="Model" error={errors.model}>
               <input
                 className="input"
                 value={form.model}
                 onChange={(event) =>
-                  update(
-                    "model",
-                    event.target.value
-                  )
+                  update("model", event.target.value)
                 }
                 placeholder="e.g. Camry"
               />
             </Field>
 
-            <Field
-              label="Year"
-              error={errors.year}
-            >
+            <Field label="Year" error={errors.year}>
               <input
                 type="number"
                 className="input"
@@ -603,9 +637,7 @@ export default function AdminVehicleForm() {
                   )
                 }
                 min={1900}
-                max={
-                  new Date().getFullYear() + 1
-                }
+                max={new Date().getFullYear() + 1}
               />
             </Field>
 
@@ -631,10 +663,7 @@ export default function AdminVehicleForm() {
               </select>
             </Field>
 
-            <Field
-              label="Price"
-              error={errors.price}
-            >
+            <Field label="Price" error={errors.price}>
               <input
                 type="number"
                 className="input"
@@ -660,12 +689,8 @@ export default function AdminVehicleForm() {
                   )
                 }
               >
-                <option value="NGN">
-                  NGN (₦)
-                </option>
-                <option value="USD">
-                  USD ($)
-                </option>
+                <option value="NGN">NGN (₦)</option>
+                <option value="USD">USD ($)</option>
               </select>
             </Field>
 
@@ -698,16 +723,14 @@ export default function AdminVehicleForm() {
                   )
                 }
               >
-                {TRANSMISSIONS.map(
-                  (transmission) => (
-                    <option
-                      key={transmission}
-                      value={transmission}
-                    >
-                      {transmission}
-                    </option>
-                  )
-                )}
+                {TRANSMISSIONS.map((transmission) => (
+                  <option
+                    key={transmission}
+                    value={transmission}
+                  >
+                    {transmission}
+                  </option>
+                ))}
               </select>
             </Field>
 
@@ -738,10 +761,7 @@ export default function AdminVehicleForm() {
                 className="input"
                 value={form.engine}
                 onChange={(event) =>
-                  update(
-                    "engine",
-                    event.target.value
-                  )
+                  update("engine", event.target.value)
                 }
                 placeholder="e.g. 2.0L 4-cylinder"
               />
@@ -752,10 +772,7 @@ export default function AdminVehicleForm() {
                 className="input"
                 value={form.location}
                 onChange={(event) =>
-                  update(
-                    "location",
-                    event.target.value
-                  )
+                  update("location", event.target.value)
                 }
               />
             </Field>
@@ -806,10 +823,7 @@ export default function AdminVehicleForm() {
               className="input min-h-[100px]"
               value={form.features}
               onChange={(event) =>
-                update(
-                  "features",
-                  event.target.value
-                )
+                update("features", event.target.value)
               }
               rows={4}
               placeholder={
@@ -829,14 +843,12 @@ export default function AdminVehicleForm() {
 
           <div>
             <p className="text-sm text-navy-700">
-              Upload clear photos of the vehicle
-              directly from your computer.
+              Upload clear photos of the vehicle directly
+              from your computer.
             </p>
 
             <p className="text-xs text-navy-500 mt-1">
-              JPG, PNG or WEBP • Maximum 10MB per
-              image • You can select multiple photos
-              at once.
+              JPG, PNG or WEBP • Maximum 10MB per image.
             </p>
           </div>
 
@@ -858,9 +870,7 @@ export default function AdminVehicleForm() {
             />
 
             <div className="text-center px-4">
-              <div className="text-3xl mb-2">
-                📷
-              </div>
+              <div className="text-3xl mb-2">📷</div>
 
               <p className="font-semibold text-navy-900">
                 Choose vehicle photos
@@ -883,70 +893,54 @@ export default function AdminVehicleForm() {
 
           {pendingImages.length > 0 && (
             <div className="space-y-3">
-              <div>
-                <h2 className="text-sm font-semibold text-navy-900">
-                  Photos waiting to upload
-                </h2>
-
-                <p className="text-xs text-navy-500">
-                  These will be uploaded when you
-                  save the vehicle.
-                </p>
-              </div>
+              <h2 className="text-sm font-semibold text-navy-900">
+                Photos waiting to upload
+              </h2>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                {pendingImages.map(
-                  (pendingImage) => {
-                    const isUploading =
-                      uploadingImageIds.includes(
-                        pendingImage.id
-                      );
-
-                    return (
-                      <div
-                        key={pendingImage.id}
-                        className="relative overflow-hidden rounded-xl border border-navy-100 bg-white"
-                      >
-                        <img
-                          src={
-                            pendingImage.previewUrl
-                          }
-                          alt={pendingImage.alt}
-                          className="w-full aspect-[4/3] object-cover"
-                        />
-
-                        <div className="p-2">
-                          <p className="text-xs text-navy-700 truncate">
-                            {
-                              pendingImage.file
-                                .name
-                            }
-                          </p>
-
-                          {isUploading && (
-                            <p className="text-xs text-brand-700 mt-1">
-                              Uploading...
-                            </p>
-                          )}
-
-                          {!isUploading && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                removePendingImage(
-                                  pendingImage.id
-                                )
-                              }
-                              className="text-xs font-medium text-rose-600 hover:text-rose-800 mt-1"
-                            >
-                              Remove
-                            </button>
-                          )}
-                        </div>
-                      </div>
+                {pendingImages.map((pendingImage) => {
+                  const isUploading =
+                    uploadingImageIds.includes(
+                      pendingImage.id
                     );
-                  }
-                )}
+
+                  return (
+                    <div
+                      key={pendingImage.id}
+                      className="overflow-hidden rounded-xl border border-navy-100 bg-white"
+                    >
+                      <img
+                        src={pendingImage.previewUrl}
+                        alt={pendingImage.alt}
+                        className="w-full aspect-[4/3] object-cover"
+                      />
+
+                      <div className="p-2">
+                        <p className="text-xs text-navy-700 truncate">
+                          {pendingImage.file.name}
+                        </p>
+
+                        {isUploading ? (
+                          <p className="text-xs text-brand-700 mt-1">
+                            Uploading...
+                          </p>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              removePendingImage(
+                                pendingImage.id
+                              )
+                            }
+                            className="text-xs font-medium text-rose-600 hover:text-rose-800 mt-1"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -959,94 +953,88 @@ export default function AdminVehicleForm() {
                 </h2>
 
                 <p className="text-xs text-navy-500">
-                  The primary photo is used as the
-                  main vehicle image.
+                  The primary photo is used as the main
+                  vehicle image.
                 </p>
               </div>
 
               <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {form.images.map(
-                  (image, index) => {
-                    const removing =
-                      isRemovingImageId ===
-                      image.id;
+                {form.images.map((image, index) => {
+                  const removing =
+                    isRemovingImageId === image.id;
 
-                    const settingPrimary =
-                      isSettingPrimaryId ===
-                      image.id;
+                  const settingPrimary =
+                    isSettingPrimaryId === image.id;
 
-                    return (
-                      <li
-                        key={image.id}
-                        className="overflow-hidden rounded-xl border border-navy-100 bg-white"
-                      >
-                        <div className="relative">
-                          <img
-                            src={image.url}
-                            alt={image.alt}
-                            className="w-full aspect-[4/3] object-cover bg-navy-100"
-                          />
+                  return (
+                    <li
+                      key={image.id}
+                      className="overflow-hidden rounded-xl border border-navy-100 bg-white"
+                    >
+                      <div className="relative">
+                        <img
+                          src={image.url}
+                          alt={image.alt}
+                          className="w-full aspect-[4/3] object-cover bg-navy-100"
+                        />
 
-                          {image.isPrimary && (
-                            <span className="absolute left-2 top-2 rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white shadow">
-                              Primary
-                            </span>
-                          )}
-
-                          <span className="absolute right-2 top-2 rounded-full bg-black/70 px-2 py-1 text-xs text-white">
-                            #{index + 1}
+                        {image.isPrimary && (
+                          <span className="absolute left-2 top-2 rounded-full bg-brand-600 px-2.5 py-1 text-xs font-semibold text-white shadow">
+                            Primary
                           </span>
-                        </div>
+                        )}
 
-                        <div className="p-3 space-y-2">
-                          <p className="text-xs text-navy-500 truncate">
-                            {image.url}
-                          </p>
+                        <span className="absolute right-2 top-2 rounded-full bg-black/70 px-2 py-1 text-xs text-white">
+                          #{index + 1}
+                        </span>
+                      </div>
 
-                          <div className="flex flex-wrap items-center gap-3">
-                            {!image.isPrimary && (
-                              <button
-                                type="button"
-                                disabled={
-                                  settingPrimary ||
-                                  removing
-                                }
-                                onClick={() =>
-                                  setPrimaryImage(
-                                    image.id
-                                  )
-                                }
-                                className="text-xs font-medium text-brand-700 hover:text-brand-800 disabled:opacity-50"
-                              >
-                                {settingPrimary
-                                  ? "Setting..."
-                                  : "Set primary"}
-                              </button>
-                            )}
+                      <div className="p-3 space-y-2">
+                        <p className="text-xs text-navy-500 truncate">
+                          {image.url}
+                        </p>
 
+                        <div className="flex flex-wrap items-center gap-3">
+                          {!image.isPrimary && (
                             <button
                               type="button"
                               disabled={
-                                removing ||
-                                settingPrimary
+                                settingPrimary ||
+                                removing
                               }
                               onClick={() =>
-                                removeImage(
+                                setPrimaryImage(
                                   image.id
                                 )
                               }
-                              className="text-xs font-medium text-rose-600 hover:text-rose-800 disabled:opacity-50"
+                              className="text-xs font-medium text-brand-700 hover:text-brand-800 disabled:opacity-50"
                             >
-                              {removing
-                                ? "Removing..."
-                                : "Remove"}
+                              {settingPrimary
+                                ? "Setting..."
+                                : "Set primary"}
                             </button>
-                          </div>
+                          )}
+
+                          <button
+                            type="button"
+                            disabled={
+                              removing ||
+                              settingPrimary
+                            }
+                            onClick={() =>
+                              removeImage(image.id)
+                            }
+                            className="text-xs font-medium text-rose-600 hover:text-rose-800 disabled:opacity-50"
+                          >
+                            {removing
+                              ? "Removing..."
+                              : "Remove"}
+                          </button>
                         </div>
-                      </li>
-                    );
-                  }
-                )}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           )}
@@ -1101,9 +1089,7 @@ function Field({
 }) {
   return (
     <div>
-      <label className="label">
-        {label}
-      </label>
+      <label className="label">{label}</label>
 
       {children}
 

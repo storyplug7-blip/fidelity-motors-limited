@@ -1,8 +1,18 @@
-export type VehicleStatus = "available" | "reserved" | "sold";
+export type VehicleStatus =
+  | "available"
+  | "reserved"
+  | "sold";
 
-export type Transmission = "Automatic" | "Manual" | "CVT";
+export type Transmission =
+  | "Automatic"
+  | "Manual"
+  | "CVT";
 
-export type FuelType = "Petrol" | "Diesel" | "Hybrid" | "Electric";
+export type FuelType =
+  | "Petrol"
+  | "Diesel"
+  | "Hybrid"
+  | "Electric";
 
 export type BodyType =
   | "Sedan"

@@ -1,42 +1,72 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { usePreviewStore } from "../hooks/usePreviewStore";
 import { vehicleService } from "../services/vehicleService";
 import { formatPrice, statusClass, statusLabel } from "../utils/format";
-import type { VehicleStatus } from "../types";
+import type { Vehicle, VehicleStatus } from "../types";
 
 export default function AdminVehicles() {
-  const { vehicles } = usePreviewStore();
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<string>("");
-  const [makeFilter, setMakeFilter] = useState<string>("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [makeFilter, setMakeFilter] = useState("");
 
-  // Get makes directly from the vehicles already loaded in the page.
-  // This avoids calling the async Supabase service during rendering.
+  async function loadVehicles() {
+    try {
+      setLoading(true);
+      setError("");
+
+      const data = await vehicleService.getAll();
+      setVehicles(data);
+    } catch (err) {
+      console.error("Failed to load vehicles:", err);
+
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Failed to load vehicles."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadVehicles();
+  }, []);
+
   const makes = useMemo(
-    () => Array.from(new Set(vehicles.map((v) => v.make))).sort(),
+    () =>
+      Array.from(
+        new Set(vehicles.map((vehicle) => vehicle.make))
+      ).sort(),
     [vehicles]
   );
 
   const filtered = useMemo(() => {
     let list = [...vehicles];
 
-    if (query) {
-      const q = query.toLowerCase();
+    if (query.trim()) {
+      const q = query.toLowerCase().trim();
 
-      list = list.filter((v) =>
-        `${v.year} ${v.make} ${v.model} ${v.bodyType} ${v.location}`
+      list = list.filter((vehicle) =>
+        `${vehicle.year} ${vehicle.make} ${vehicle.model} ${vehicle.bodyType} ${vehicle.location}`
           .toLowerCase()
           .includes(q)
       );
     }
 
     if (statusFilter) {
-      list = list.filter((v) => v.status === statusFilter);
+      list = list.filter(
+        (vehicle) => vehicle.status === statusFilter
+      );
     }
 
     if (makeFilter) {
-      list = list.filter((v) => v.make === makeFilter);
+      list = list.filter(
+        (vehicle) => vehicle.make === makeFilter
+      );
     }
 
     return list.sort(
@@ -53,10 +83,12 @@ export default function AdminVehicles() {
 
     try {
       await vehicleService.remove(id);
-      alert("Vehicle deleted successfully.");
-      window.location.reload();
-    } catch (error) {
-      console.error(error);
+
+      setVehicles((current) =>
+        current.filter((vehicle) => vehicle.id !== id)
+      );
+    } catch (err) {
+      console.error("Failed to delete vehicle:", err);
       alert("Could not delete the vehicle.");
     }
   }
@@ -66,13 +98,13 @@ export default function AdminVehicles() {
       const copy = await vehicleService.duplicate(id);
 
       if (copy) {
+        await loadVehicles();
         alert(
           `Duplicated as "${copy.year} ${copy.make} ${copy.model}".`
         );
-        window.location.reload();
       }
-    } catch (error) {
-      console.error(error);
+    } catch (err) {
+      console.error("Failed to duplicate vehicle:", err);
       alert("Could not duplicate the vehicle.");
     }
   }
@@ -83,11 +115,74 @@ export default function AdminVehicles() {
   ) {
     try {
       await vehicleService.setStatus(id, status);
-      window.location.reload();
-    } catch (error) {
-      console.error(error);
+
+      setVehicles((current) =>
+        current.map((vehicle) =>
+          vehicle.id === id
+            ? {
+                ...vehicle,
+                status,
+                updatedAt: new Date().toISOString(),
+              }
+            : vehicle
+        )
+      );
+    } catch (err) {
+      console.error("Failed to update vehicle status:", err);
       alert("Could not update the vehicle status.");
     }
+  }
+
+  if (loading) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-navy-950">
+            Vehicles
+          </h1>
+
+          <p className="text-sm text-navy-500 mt-1">
+            Loading vehicles from Supabase...
+          </p>
+        </div>
+
+        <div className="card p-10 text-center">
+          <p className="text-sm text-navy-500">
+            Loading vehicle inventory...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-navy-950">
+            Vehicles
+          </h1>
+
+          <p className="text-sm text-navy-500 mt-1">
+            Unable to load vehicle inventory.
+          </p>
+        </div>
+
+        <div className="card p-6 border border-rose-200 bg-rose-50">
+          <p className="text-sm text-rose-800">
+            {error}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => void loadVehicles()}
+            className="btn-primary mt-4"
+          >
+            Try again
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -103,18 +198,28 @@ export default function AdminVehicles() {
           </p>
         </div>
 
-        <Link
-          to="/admin/vehicles/new"
-          className="btn-primary self-start sm:self-auto"
-        >
-          + Add vehicle
-        </Link>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => void loadVehicles()}
+            className="btn-secondary"
+          >
+            Refresh
+          </button>
+
+          <Link
+            to="/admin/vehicles/new"
+            className="btn-primary self-start sm:self-auto"
+          >
+            + Add vehicle
+          </Link>
+        </div>
       </div>
 
       <div className="card p-4 flex flex-col sm:flex-row gap-3">
         <input
           type="search"
-          placeholder="Search make, model, body type, location…"
+          placeholder="Search make, model, body type, location..."
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           className="input flex-1"
@@ -188,18 +293,18 @@ export default function AdminVehicles() {
               </thead>
 
               <tbody className="divide-y divide-navy-100">
-                {filtered.map((v) => (
+                {filtered.map((vehicle) => (
                   <tr
-                    key={v.id}
+                    key={vehicle.id}
                     className="hover:bg-navy-50/50"
                   >
                     <td className="px-4 py-3">
                       <div className="flex items-center gap-3">
                         <div className="h-10 w-14 rounded bg-navy-100 overflow-hidden flex-shrink-0">
-                          {v.images[0] && (
+                          {vehicle.images[0] && (
                             <img
-                              src={v.images[0].url}
-                              alt=""
+                              src={vehicle.images[0].url}
+                              alt={vehicle.images[0].alt}
                               className="h-full w-full object-cover"
                             />
                           )}
@@ -207,34 +312,38 @@ export default function AdminVehicles() {
 
                         <div className="min-w-0">
                           <p className="font-medium text-navy-950 truncate">
-                            {v.year} {v.make} {v.model}
+                            {vehicle.year} {vehicle.make}{" "}
+                            {vehicle.model}
                           </p>
 
                           <p className="text-xs text-navy-500">
-                            {v.bodyType} ·{" "}
-                            {v.mileage.toLocaleString()} km
+                            {vehicle.bodyType} ·{" "}
+                            {vehicle.mileage.toLocaleString()} km
                           </p>
                         </div>
                       </div>
                     </td>
 
                     <td className="px-4 py-3 text-navy-800 font-medium">
-                      {formatPrice(v.price, v.currency)}
+                      {formatPrice(
+                        vehicle.price,
+                        vehicle.currency
+                      )}
                     </td>
 
                     <td className="px-4 py-3">
                       <select
-                        value={v.status}
+                        value={vehicle.status}
                         onChange={(e) =>
-                          handleStatus(
-                            v.id,
+                          void handleStatus(
+                            vehicle.id,
                             e.target.value as VehicleStatus
                           )
                         }
                         className={`input py-1 text-xs ${statusClass(
-                          v.status
+                          vehicle.status
                         )}`}
-                        aria-label={`Status for ${v.make} ${v.model}`}
+                        aria-label={`Status for ${vehicle.make} ${vehicle.model}`}
                       >
                         <option value="available">
                           Available
@@ -252,30 +361,34 @@ export default function AdminVehicles() {
 
                     <td className="px-4 py-3 text-navy-500 text-xs">
                       {new Date(
-                        v.updatedAt
+                        vehicle.updatedAt
                       ).toLocaleDateString()}
                     </td>
 
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <Link
-                        to={`/admin/vehicles/${v.id}/edit`}
+                        to={`/admin/vehicles/${vehicle.id}/edit`}
                         className="text-xs font-medium text-brand-700 hover:text-brand-800 mr-3"
                       >
                         Edit
                       </Link>
 
                       <button
-                        onClick={() => handleDuplicate(v.id)}
+                        type="button"
+                        onClick={() =>
+                          void handleDuplicate(vehicle.id)
+                        }
                         className="text-xs font-medium text-navy-600 hover:text-navy-900 mr-3"
                       >
                         Duplicate
                       </button>
 
                       <button
+                        type="button"
                         onClick={() =>
-                          handleDelete(
-                            v.id,
-                            `${v.year} ${v.make} ${v.model}`
+                          void handleDelete(
+                            vehicle.id,
+                            `${vehicle.year} ${vehicle.make} ${vehicle.model}`
                           )
                         }
                         className="text-xs font-medium text-rose-600 hover:text-rose-800"
@@ -290,14 +403,17 @@ export default function AdminVehicles() {
           </div>
 
           <div className="lg:hidden grid gap-3">
-            {filtered.map((v) => (
-              <div key={v.id} className="card p-4">
+            {filtered.map((vehicle) => (
+              <div
+                key={vehicle.id}
+                className="card p-4"
+              >
                 <div className="flex gap-3">
                   <div className="h-16 w-24 rounded bg-navy-100 overflow-hidden flex-shrink-0">
-                    {v.images[0] && (
+                    {vehicle.images[0] && (
                       <img
-                        src={v.images[0].url}
-                        alt=""
+                        src={vehicle.images[0].url}
+                        alt={vehicle.images[0].alt}
                         className="h-full w-full object-cover"
                       />
                     )}
@@ -305,17 +421,25 @@ export default function AdminVehicles() {
 
                   <div className="min-w-0 flex-1">
                     <p className="font-medium text-navy-950">
-                      {v.year} {v.make} {v.model}
+                      {vehicle.year} {vehicle.make}{" "}
+                      {vehicle.model}
                     </p>
 
                     <p className="text-xs text-navy-500">
-                      {v.bodyType} ·{" "}
-                      {formatPrice(v.price, v.currency)}
+                      {vehicle.bodyType} ·{" "}
+                      {formatPrice(
+                        vehicle.price,
+                        vehicle.currency
+                      )}
                     </p>
 
                     <div className="mt-1.5">
-                      <span className={statusClass(v.status)}>
-                        {statusLabel(v.status)}
+                      <span
+                        className={statusClass(
+                          vehicle.status
+                        )}
+                      >
+                        {statusLabel(vehicle.status)}
                       </span>
                     </div>
                   </div>
@@ -323,14 +447,15 @@ export default function AdminVehicles() {
 
                 <div className="mt-3 flex items-center gap-2 flex-wrap">
                   <select
-                    value={v.status}
+                    value={vehicle.status}
                     onChange={(e) =>
-                      handleStatus(
-                        v.id,
+                      void handleStatus(
+                        vehicle.id,
                         e.target.value as VehicleStatus
                       )
                     }
                     className="input py-1 text-xs flex-1 min-w-[120px]"
+                    aria-label={`Status for ${vehicle.make} ${vehicle.model}`}
                   >
                     <option value="available">
                       Available
@@ -346,24 +471,28 @@ export default function AdminVehicles() {
                   </select>
 
                   <Link
-                    to={`/admin/vehicles/${v.id}/edit`}
+                    to={`/admin/vehicles/${vehicle.id}/edit`}
                     className="btn-secondary px-3 py-1.5 text-xs"
                   >
                     Edit
                   </Link>
 
                   <button
-                    onClick={() => handleDuplicate(v.id)}
+                    type="button"
+                    onClick={() =>
+                      void handleDuplicate(vehicle.id)
+                    }
                     className="btn-secondary px-3 py-1.5 text-xs"
                   >
                     Copy
                   </button>
 
                   <button
+                    type="button"
                     onClick={() =>
-                      handleDelete(
-                        v.id,
-                        `${v.year} ${v.make} ${v.model}`
+                      void handleDelete(
+                        vehicle.id,
+                        `${vehicle.year} ${vehicle.make} ${vehicle.model}`
                       )
                     }
                     className="btn px-3 py-1.5 text-xs bg-rose-50 text-rose-700 hover:bg-rose-100"
